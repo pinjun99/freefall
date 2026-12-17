@@ -479,11 +479,11 @@ async def fake_codex(t: MemoryTransport, on_turn):
             await t.from_codex.put({"id": rid, "result": {}})
 
 
-def run_memory(on_turn, consume):
+def run_memory(on_turn, consume, model=""):
     async def go():
         t = MemoryTransport()
         peer = asyncio.create_task(fake_codex(t, on_turn))
-        p = chatgpt.ChatGPTProvider("", argv=["codex", "app-server"], transport_factory=lambda argv, cwd: t)
+        p = chatgpt.ChatGPTProvider(model, argv=["codex", "app-server"], transport_factory=lambda argv, cwd: t)
         try:
             return await consume(p), t
         finally:
@@ -495,6 +495,46 @@ def run_memory(on_turn, consume):
 
 def note(method, **params):
     return {"method": method, "params": {"threadId": "T", "turnId": "U", **params}}
+
+
+@pytest.mark.parametrize("notification", ["error", "turn/completed"])
+@pytest.mark.parametrize(
+    "model, remedy",
+    [
+        ("default", "Remove or change the model entry in ~/.codex/config.toml"),
+        ("gpt-test", "Set the model to `default` in Settings → Models"),
+    ],
+    ids=["inherited", "override"],
+)
+@pytest.mark.parametrize("body_shape", ["error", "detail"])
+def test_model_rejection_explains_which_setting_to_change(notification, model, remedy, body_shape):
+    if body_shape == "error":
+        inner = "The model `gpt-test` is unavailable for this ChatGPT account."
+        body = {"error": {"code": "model_not_found", "message": inner}}
+    else:
+        inner = "The 'gpt-test' model is not supported when using Codex with a ChatGPT account."
+        body = {"detail": inner}
+    prefix = "unexpected status 404 Not Found, request ID: " + "x" * 200 + ", body: "
+    error = {"message": prefix + json.dumps(body) + ", url: https://example.test/responses"}
+
+    async def turn(t):
+        if notification == "error":
+            await t.from_codex.put(note("error", error=error, willRetry=False))
+        else:
+            await t.from_codex.put(note("turn/completed", turn={"id": "U", "status": "failed", "error": error}))
+
+    async def consume(p):
+        with pytest.raises(ProviderError) as exc:
+            async for _ in p.stream(MSGS):
+                pass
+        message = str(exc.value)
+        assert inner in message
+        assert remedy in message
+        assert "unexpected status" not in message
+        assert json.dumps(body) not in message
+        assert "example.test" not in message
+
+    run_memory(turn, consume, model=model)
 
 
 def test_tool_call_lines_stream_out_and_codex_gets_an_answer():

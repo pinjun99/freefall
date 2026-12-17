@@ -697,6 +697,39 @@ def build_input(messages: Sequence[Message], images: Sequence[Frame]) -> tuple[s
     return TOOL_PREAMBLE + system, items
 
 
+def _format_turn_error(message: object, model: str) -> str:
+    raw = str(message or "unknown")
+    fallback = raw[:200]
+    start = raw.find("{")
+    if start < 0:
+        return fallback
+    try:
+        # Codex can wrap the JSON body in HTTP status and request metadata.
+        body, _ = json.JSONDecoder().raw_decode(raw, start)
+    except (ValueError, RecursionError):
+        return fallback
+    if not isinstance(body, dict):
+        return fallback
+    error = body.get("error")
+    if isinstance(error, dict):
+        inner = error.get("message")
+        code = error.get("code")
+    else:
+        inner = body.get("detail")
+        code = None
+    if not isinstance(inner, str) or not inner.strip():
+        return fallback
+    if code not in ("model_not_found", "model_not_supported") and (
+        "model is not supported when using codex with a chatgpt account" not in inner.casefold()
+    ):
+        return fallback
+    if model:
+        hint = "Set the model to `default` in Settings → Models."
+    else:
+        hint = "Remove or change the model entry in ~/.codex/config.toml."
+    return f"{inner[:200]} {hint}"
+
+
 class ChatGPTProvider:
     """Plans with the user's ChatGPT plan through their own Codex CLI."""
 
@@ -862,7 +895,7 @@ class ChatGPTProvider:
                     self.timing.output_tokens = last.get("outputTokens", self.timing.output_tokens)
                 elif method == "error" and not params.get("willRetry"):
                     err = params.get("error") or {}
-                    raise ProviderError(f"Codex error: {str(err.get('message') or 'unknown')[:200]}")
+                    raise ProviderError(f"Codex error: {_format_turn_error(err.get('message'), self.model)}")
                 elif method == "error":
                     # Codex retries the request but continues the reply: a
                     # tool call it finished was saved before it ran, so the
@@ -877,7 +910,7 @@ class ChatGPTProvider:
                     t = params.get("turn") or {}
                     if t.get("status") == "failed":
                         err = t.get("error") or {}
-                        raise ProviderError(f"Codex turn failed: {str(err.get('message') or 'unknown')[:200]}")
+                        raise ProviderError(f"Codex turn failed: {_format_turn_error(err.get('message'), self.model)}")
                     break
             if not sent_lines and "".join(text).strip():
                 # The model wrote its lines as chat text: the parser and the
