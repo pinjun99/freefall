@@ -724,9 +724,9 @@ def _format_turn_error(message: object, model: str) -> str:
     ):
         return fallback
     if model:
-        hint = "Set the model to `default` in Settings → Models."
+        hint = "Set the model to `default` in Settings → Models or use `chatgpt:` on the CLI."
     else:
-        hint = "Remove or change the model entry in ~/.codex/config.toml."
+        hint = "Remove or change the model entry in `$CODEX_HOME/config.toml` (`~/.codex` by default)."
     return f"{inner[:200]} {hint}"
 
 

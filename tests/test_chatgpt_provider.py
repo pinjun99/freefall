@@ -501,8 +501,8 @@ def note(method, **params):
 @pytest.mark.parametrize(
     "model, remedy",
     [
-        ("default", "Remove or change the model entry in ~/.codex/config.toml"),
-        ("gpt-test", "Set the model to `default` in Settings → Models"),
+        ("default", "Remove or change the model entry in `$CODEX_HOME/config.toml` (`~/.codex` by default)."),
+        ("gpt-test", "Set the model to `default` in Settings → Models or use `chatgpt:` on the CLI."),
     ],
     ids=["inherited", "override"],
 )
